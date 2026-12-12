@@ -1,10 +1,7 @@
-name: Worker
+name: CI
 
 on:
   pull_request:
-  push:
-    branches: [main]
-  workflow_dispatch:
 
 permissions:
   contents: read
@@ -26,10 +23,3 @@ jobs:
       - run: npm ci
       - run: npm test
       - run: npm run build
-      - run: npm run deploy:check
-      - name: Deploy the tested build
-        if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
-        run: npm run deploy
-        env:
-          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}

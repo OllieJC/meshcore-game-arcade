@@ -61,15 +61,11 @@ npm run preview
 
 The preview starts a local Workers runtime. The deployment check validates the prebuilt bundle without uploading it. [Cloudflare project configuration](cloudflare.config.ts) sets the Worker name to `meshcore-game-arcade`. Choose a different name before deploying if it is already in use in your account.
 
-### Deploy from this repository
+### Pull request checks and deployment
 
-The [Worker workflow](.github/workflows/worker.yml) runs tests, builds the app and checks the deployment for pull requests and pushes to `main`. Publishing is manual.
+The [CI workflow](.github/workflows/ci.yml) runs only on pull requests. It installs dependencies with `npm ci`, runs `npm test` and checks the production build with `npm run build`. GitHub Actions needs no Cloudflare credentials.
 
-1. Add `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN` under **Settings → Secrets and variables → Actions**. Use a token scoped to the intended account with permission to deploy Workers. See [Cloudflare's CI guide](https://developers.cloudflare.com/cf/ci/).
-2. After merging, open **Actions → Worker → Run workflow** and select `main`. Only this manual run on `main` passes the secrets to the deploy step. It publishes the same build that passed the checks.
-3. Open the HTTPS URL from the deploy log. Check the Alpha label and start a practice game. The connection picker should offer BLE and USB.
-
-You can also run `npm run deploy` after building and authenticating the [Cloudflare CLI](https://developers.cloudflare.com/cf/projects/). This command publishes the prebuilt assets.
+Cloudflare manages deployment through its Git integration. Use `main` as the production branch, `npm run build` as the build command and `npm run deploy` as the deploy command. The deploy command publishes the prebuilt assets.
 
 ## Tests and licences
 
