@@ -1,9 +1,11 @@
 import test from 'node:test';
 import { readFileSync } from 'node:fs';
 import assert from 'node:assert/strict';
-import { FOUR, COLS, ROWS, columnName, fourPosition, botColumn } from '../src/four.js';
+import four, { COLS, ROWS, columnName } from '../src/games/four-in-a-row.js';
 import { TTT, accept, action, bytes, crc, decode, encode, hex, position } from '../src/protocol.js';
 
+const FOUR = four.id;
+const botColumn = (g) => four.botMove(position(g));
 const X = '11'.repeat(32),
   O = '22'.repeat(32),
   WATCH = '33'.repeat(32);
@@ -25,7 +27,7 @@ test('gravity, turn order and full columns survive saving and loading', () => {
   assert.equal(drop(g, 0, 'human'), false);
   assert.equal(drop(g, 1, 'bot'), false);
   for (const c of [-1, 7, 0.5]) assert.equal(drop(g, c, 'human'), false);
-  const p = fourPosition(JSON.parse(JSON.stringify(g)), 2);
+  const p = position(JSON.parse(JSON.stringify(g)), 2);
   assert.equal(p.board[35], 'X');
   assert.equal(p.board[28], 'O');
   assert.equal(p.board[21], '');
@@ -35,10 +37,10 @@ test('wins are detected in all four directions and stop play', () => {
   const diag = [0, 1, 1, 2, 6, 2, 2, 3, 6, 3, 5, 3, 3];
   for (const moves of [[0, 0, 1, 1, 2, 2, 3], [0, 1, 0, 1, 0, 1, 0], diag, diag.map((c) => 6 - c)]) {
     const g = match(moves),
-      p = fourPosition(g);
+      p = position(g);
     assert.equal(p.result, 'X');
     assert.equal(p.win.length, 4);
-    assert.equal(fourPosition(g, moves.length - 1).result, null);
+    assert.equal(position(g, moves.length - 1).result, null);
     assert.equal(drop(g, 4, 'bot'), false);
     assert.equal(botColumn(g), null);
   }
@@ -48,7 +50,7 @@ test('full game can draw on the forty-second drop', () => {
     0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 4, 2, 2, 2, 2, 2, 2, 3, 3, 3, 3, 3, 3, 4, 4, 4, 4, 4, 5, 5, 5, 5, 5,
     6, 6, 6, 6, 6, 6, 5,
   ];
-  assert.equal(fourPosition(match(columns)).result, 'Draw');
+  assert.equal(position(match(columns)).result, 'Draw');
 });
 test('Bitbot can win, block a loss and avoid a full column', () => {
   assert.equal(botColumn(match([6, 0, 6, 1, 5, 2, 5])), 3);

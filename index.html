@@ -6,11 +6,12 @@
     <meta name="theme-color" content="#f7f6f2" />
     <meta
       name="description"
-      content="Play Tic-tac-toe and Four in a Row over MeshCore, chat with your opponent, or practice offline against Bitbot."
+      content="Play Tic-tac-toe, Four in a Row and Reversi over MeshCore, chat with your opponent, or practice offline against Bitbot."
     />
     <title>Mesh Arcade · Game room</title>
     <link rel="icon" href="./src/arcade.svg" />
     <link rel="stylesheet" href="./src/style.css" />
+    <link rel="stylesheet" href="./src/library.css" />
   </head>
   <body>
     <header class="mast">
@@ -20,6 +21,7 @@
           ><span class="alpha-tag">Alpha</span>
         </div>
         <div class="tools">
+          <button class="button" id="games" aria-label="Game manager" title="Game manager"></button>
           <button class="iconbtn" id="theme" aria-label="Change appearance"></button
           ><button class="iconbtn" id="settings" aria-label="Settings" title="Settings"></button
           ><span class="rule"></span><button id="connect" class="button dark"></button>

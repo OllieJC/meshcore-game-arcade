@@ -1,5 +1,4 @@
 import {
-  TTT,
   accept,
   action,
   bytes,
@@ -9,13 +8,33 @@ import {
   gameId,
   supportedGame,
   localRecordId,
+  legalTransition,
   position,
   prefix,
-  role,
   verify,
 } from './protocol.js';
-import { FOUR, fourGame, botColumn, gameName } from './four.js';
-import { gamePicker } from './four-view.js';
+import {
+  register,
+  unregister,
+  availableMatch,
+  restoreCustomMatches,
+  catalogue,
+  defaultGame,
+  gameFor,
+  getGame,
+  gameName,
+  experimental,
+} from './game-registry.js';
+import { importGame } from './custom-game.js';
+import {
+  addGameView,
+  gamePicker,
+  library,
+  enabledGames,
+  acceptsInvitation,
+  updatePicker,
+  gameDetails,
+} from './game-manager.js';
 import { Radio } from './radio.js';
 import { esc, icon, pixel } from './icons.js';
 import { canPlay, chatView, emptyView, gameView, replayView, typeHex } from './views.js';
@@ -68,7 +87,7 @@ function destinations() {
 }
 const routeId = (r) => r.kind + '/' + r.key;
 const scopeOf = (r, outer = prefs.outer) => routeId(r) + '/' + outer;
-const matches = () => db.games.filter((g) => g.scope === scopeOf(route));
+const matches = () => db.games.filter((g) => g.scope === scopeOf(route) && availableMatch(g));
 const current = () => matches().find((g) => g.uid === selected) || matches().at(-1);
 const who = (key) =>
   key === self
@@ -104,6 +123,8 @@ function useStation() {
   draft = '';
   if ($('#message')) $('#message').value = '';
   db = load('station.' + self, { games: [], messages: [], selection: {} });
+  if (restoreCustomMatches(db.games))
+    notice('Some custom matches could not be replayed. Their moves are still saved.');
   chooseRoute();
   if (demo() && !db.seeded && !db.games.length) {
     // A saved opening position makes the three presentations immediately explorable.
@@ -113,7 +134,7 @@ function useStation() {
     const init = action(id, ME, BOT, 0);
     const g = accept(db.games, scope, init, ME, BOT, ME, true, at).g;
     accept(db.games, scope, { ...action(id, BOT, ME, 0), ack: true }, BOT, ME, ME, false, at);
-    [0, 2, 4, 3].forEach((cell, i) => {
+    defaultGame.opening.forEach((cell, i) => {
       const x = i % 2 === 0,
         from = x ? ME : BOT,
         to = x ? BOT : ME;
@@ -263,7 +284,7 @@ function render() {
           .reverse()
           .map(
             (m) =>
-              `<option value="${m.uid}" ${m.uid === v.g?.uid ? 'selected' : ''}>${gameName(m)} · ${typeHex(m.id)} · ${esc(who(m.X === self ? m.O : m.X))}</option>`,
+              `<option value="${m.uid}" ${m.uid === v.g?.uid ? 'selected' : ''}>${esc(gameName(m))} · ${typeHex(m.id)} · ${esc(who(m.X === self ? m.O : m.X))}</option>`,
           )
           .join('')}</select></label>`
       : '';
@@ -315,6 +336,8 @@ $('#theme').onclick = () => {
 };
 function show(title, html, onSubmit, name) {
   activeDialog = name;
+  dialog.dataset.screen = name;
+  dialog.scrollTop = 0;
   $('#dialog-title').textContent = title;
   body.innerHTML = html + '<p class="error" id="dialog-error" role="alert"></p>';
   $('#dialog-form').onsubmit = (e) => {
@@ -505,7 +528,88 @@ function tcpDialog() {
     'tcp',
   );
 }
-function newGame() {
+function saveCustomGames(games) {
+  save(
+    'modules',
+    games.filter((g) => g.custom).map((g) => g.source),
+  );
+}
+function addGame() {
+  show(
+    'Add game',
+    addGameView(),
+    async () => {
+      const input = $('#module-file'),
+        file = input.files[0];
+      if (!file || !/\.m?js$/i.test(file.name) || file.size > 65536)
+        throw Error('Choose a .js or .mjs file up to 64 KB.');
+      if (catalogue().filter((g) => g.custom).length >= 12)
+        throw Error('Uninstall a custom game before adding another.');
+      const submit = $('#dialog-body .primary');
+      if (submit.disabled) return;
+      submit.disabled = true;
+      let game;
+      try {
+        game = await importGame(await file.text());
+      } finally {
+        submit.disabled = false;
+      }
+      if (!dialog.open || input !== $('#module-file') || file !== input.files[0]) return;
+      register(game);
+      try {
+        saveCustomGames(catalogue());
+      } catch (error) {
+        unregister(game.id);
+        throw error;
+      }
+      if (restoreCustomMatches(db.games, game))
+        notice('Some custom matches could not be replayed. Their moves are still saved.');
+      details(game.id, false);
+      render();
+      if (demo()) resumePractice();
+    },
+    'add',
+  );
+}
+function exportGame(game) {
+  const link = document.createElement('a');
+  link.download = game.key + '.js';
+  link.href = URL.createObjectURL(new Blob([game.source], { type: 'text/javascript' }));
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+}
+function removeGame(game) {
+  show(
+    'Uninstall ' + game.name + '?',
+    `<p class="dialog-intro">Matches stay in this browser. Reinstall the same .js file to see them again.</p>
+    <div class="actions"><button type="button" class="button" data-library>Cancel</button><button class="button primary">Uninstall</button></div>`,
+    () => {
+      saveCustomGames(catalogue().filter((g) => g !== game));
+      unregister(game.id);
+      prefs.disabledGames = (prefs.disabledGames ?? []).filter((id) => id !== game.id);
+      remember();
+      stopPlayback();
+      replayTurn = 0;
+      render();
+      showLibrary();
+      if (demo()) resumePractice();
+    },
+    'remove',
+  );
+}
+function showLibrary() {
+  show('Game manager', library(prefs.disabledGames, demo()), null, 'library');
+}
+let previousOpponent;
+function details(id, fromPicker) {
+  previousOpponent = fromPicker ? $('#opponent')?.value : null;
+  show(getGame(id).name, gameDetails(id, prefs.disabledGames, demo(), fromPicker), null, 'details');
+}
+function newGame(preferred, opponent) {
+  const games = enabledGames(prefs.disabledGames);
+  if (!games.length) return showLibrary();
+  const wanted = preferred ?? (current() && gameId(current()));
+  const selectedGame = games.find((game) => game.id === wanted) ?? games[0];
   if (route.kind === 'none') {
     notice('Configure a channel or chat contact on your companion first.');
     return;
@@ -521,18 +625,17 @@ function newGame() {
   if (!dm && !demo()) options.unshift(['open', 'Open invitation · opponent starts']);
   show(
     'New game',
-    gamePicker(fourGame(current()), demo()) +
+    gamePicker(games, selectedGame, demo()) +
       (demo()
         ? ''
         : `
-    <label class="field rival-select"><span>Opponent in ${esc(route.name)}</span><select id="opponent">${opts(options, options[0]?.[0])}</select></label>
-    <p class="help">${dm ? 'DM games require Mesh Arcade at both ends.' : 'You start when you invite a contact. With an open invitation, the volunteer starts.'}</p>
-    <p id="experiment-info" class="help">Experimental game 0xFF04. Both players need a client that supports these Four in a Row rules.</p>`) +
+    <label class="field rival-select"><span>Opponent in ${esc(route.name)}</span><select id="opponent">${opts(options, opponent ?? options[0]?.[0])}</select></label>
+    <p class="help">${dm ? 'DM games require Mesh Arcade at both ends.' : 'You start when you invite a contact. With an open invitation, the volunteer starts.'}</p>`) +
       `
     <div class="actions"><button type="button" class="button" data-cancel>Cancel</button><button class="button primary">${icon('game', 16)} Start game</button></div>`,
     async () => {
       if (busy) return;
-      const game = $('input[name="game"]:checked').value === 'four' ? FOUR : TTT;
+      const game = games.find((g) => g.key === $('input[name="game"]:checked').value).id;
       const scope = scopeOf(route),
         id = freshId(db.games, scope, self, game);
       const to = demo() ? BOT : $('#opponent').value === 'open' ? null : $('#opponent').value;
@@ -560,7 +663,8 @@ function newGame() {
     },
     'new',
   );
-  $('input[name="game"]:checked')?.focus();
+  updatePicker(selectedGame);
+  $('input[name="game"]:checked')?.focus({ preventScroll: true });
 }
 function uniqueKey(hint) {
   if (!hint) return null;
@@ -604,6 +708,7 @@ async function play(cell) {
     to = g.X === self ? g.O : g.O === self ? g.X : g.O;
   busy = true;
   try {
+    if (!legalTransition(gameFor(g), position(g), cell, n)) throw Error('Invalid game move.');
     const f = await prepareFrame(action(g.id, self, to, n, cell, gameId(g)));
     if (g !== current()) return;
     const event = accept(db.games, g.scope, f, self, to, self, true);
@@ -621,28 +726,22 @@ function resumePractice() {
   clearTimeout(botTimer);
   if (!demo()) return;
   const g = current();
-  if (!g || g.O !== BOT || g.frames.length % 2 !== 0 || position(g).result) return;
+  if (!g || g.O !== BOT || g.frames.length % 2 !== 0 || position(g).result || g.conflict != null) return;
   botTimer = setTimeout(() => {
     if (!demo() || g !== current()) return;
-    const move = fourGame(g) ? botColumn(g) : ticBotMove(g);
-    const f = action(g.id, BOT, self, g.frames.length, move, gameId(g));
-    if (accept(db.games, g.scope, f, BOT, self, self)) {
-      persist();
-      render();
+    try {
+      const game = gameFor(g),
+        state = position(g);
+      const move = game.botMove?.(state) ?? game.legalMoves(state)[0];
+      const f = action(g.id, BOT, self, g.frames.length, move, gameId(g));
+      if (accept(db.games, g.scope, f, BOT, self, self)) {
+        persist();
+        render();
+      }
+    } catch (e) {
+      report(e);
     }
   }, 550);
-}
-function ticBotMove(g) {
-  const { board } = position(g);
-  const available = [4, 0, 2, 6, 8, 1, 3, 5, 7].filter((i) => !board[i]);
-  const winFor = (s) =>
-    available.find((i) => {
-      const temp = {
-        frames: [...g.frames, { turn: s === 'X' ? 1 : 2, body: i.toString(16).padStart(2, '0') }],
-      };
-      return position(temp, 10).result === s;
-    });
-  return winFor('O') ?? winFor('X') ?? available[0];
 }
 async function retry() {
   const g = current(),
@@ -739,7 +838,10 @@ async function receive(r, msg) {
     } catch {
       return;
     }
-    if (!supportedGame(f.game)) return;
+    if (!supportedGame(f.game)) {
+      if (!f.turn && !f.ack) notice('Unknown game ' + typeHex(f.game) + '. Check your game library.');
+      return;
+    }
     const sender = uniqueKey(f.sender),
       recipient = uniqueKey(f.to);
     if (
@@ -750,7 +852,14 @@ async function receive(r, msg) {
       return;
     if (f.signature && !(await verify(f, sender))) return;
     if (r !== radio || outer !== prefs.outer) return;
-    const event = accept(db.games, scopeOf(dest, outer), f, sender, recipient, self);
+    if (!acceptsInvitation(db.games, scopeOf(dest, outer), f, sender, prefs.disabledGames)) return;
+    let event;
+    try {
+      event = accept(db.games, scopeOf(dest, outer), f, sender, recipient, self);
+    } catch (error) {
+      report(error);
+      return;
+    }
     if (!event) return;
     if (!selected && routeId(dest) === routeId(route)) setSelected(event.g);
     persist();
@@ -832,6 +941,14 @@ document.addEventListener('click', (e) => {
       else await connect(d.link);
     } else if ('settings' in d) settings();
     else if ('new' in d) newGame();
+    else if ('library' in d) showLibrary();
+    else if ('addGame' in d) addGame();
+    else if ('export' in d) exportGame(getGame(Number(d.export)));
+    else if ('remove' in d) removeGame(getGame(Number(d.remove)));
+    else if ('start' in d || 'return' in d)
+      newGame(Number(d.start ?? d.return), d.return ? previousOpponent : undefined);
+    else if ('details' in d || 'instructions' in d)
+      details(Number(d.details ?? d.instructions), 'instructions' in d);
     else if ('retry' in d) await retry();
     else if ('cancel' in d) closeDialog();
     else if ('back' in d) connectDialog();
@@ -847,6 +964,19 @@ document.addEventListener('submit', (e) => {
   }
 });
 document.addEventListener('change', (e) => {
+  if (e.target.name === 'game') updatePicker(catalogue().find((g) => g.key === e.target.value));
+  if (e.target.dataset.enabled) {
+    const id = Number(e.target.dataset.enabled);
+    const disabled = new Set(prefs.disabledGames);
+    if (e.target.checked) disabled.delete(id);
+    else disabled.add(id);
+    prefs.disabledGames = [...disabled];
+    remember();
+    const top = dialog.scrollTop;
+    showLibrary();
+    dialog.scrollTop = top;
+    $('[data-enabled="' + id + '"]').focus({ preventScroll: true });
+  }
   if (e.target.id === 'switch-match') {
     setSelected(db.games.find((g) => g.uid === e.target.value));
     persist();
@@ -885,8 +1015,18 @@ $('#how').onclick = () =>
     <p>Connect your MeshCore radio, then choose a shared channel or a contact in Settings. Save each other as contacts so the app can identify both players. Practice against Bitbot stays on this device.</p></section>
   <section><h3>Send a move over the mesh</h3>
     <p>The <a href="https://github.com/OllieJC/meshcore-game-protocol" target="_blank" rel="noopener noreferrer">MeshCore Game Protocol</a> pairs a game ID with a match number. Each move adds just one byte for a square or column. Both devices rebuild the board from those moves and acknowledge each turn.</p>
-    <dl><dt>Tic-tac-toe</dt><dd>0x0010</dd><dt>Four in a Row · experimental</dt><dd>0xFF04</dd></dl>
-    <p>Both players need the same outer data type (default 0xFFFF). Four in a Row needs a compatible client. Direct games use an Arcade-specific text format inside DMs.</p></section>
+    <dl>${catalogue()
+      .map(
+        (game) =>
+          '<dt>' +
+          esc(game.name) +
+          (experimental(game.id) ? ' · experimental' : '') +
+          '</dt><dd>' +
+          typeHex(game.id) +
+          '</dd>',
+      )
+      .join('')}</dl>
+    <p>Both players need the same outer data type (default 0xFFFF). Experimental games need matching rules on both devices. Direct games use an Arcade-specific text format inside DMs.</p></section>
   <section><h3>Follow the match</h3>
     <p>Play on the board or in the latest Chat snapshot. Open Replay to step through the moves. Your history stays in this browser.</p></section>
     <a href="https://github.com/OllieJC/meshcore-game-arcade" target="_blank" rel="noopener noreferrer">Read the Arcade guide on GitHub ↗</a>
@@ -898,10 +1038,19 @@ $('#logo').innerHTML = pixel('pad', 32);
 $('#settings').innerHTML = icon('settings', 19);
 $('#settings').onclick = settings;
 $('#new-game').innerHTML = icon('plus', 17) + ' New game';
-$('#new-game').onclick = newGame;
+$('#new-game').onclick = () => newGame();
+$('#games').innerHTML = icon('library', 17) + '<span>Games</span>';
+$('#games').onclick = showLibrary;
 $('#dismiss').innerHTML = icon('close');
 $('#connect').onclick = connectDialog;
 theme();
+for (const source of load('modules', [])) {
+  try {
+    register(await importGame(source));
+  } catch (error) {
+    notice('Could not restore a game. ' + error.message);
+  }
+}
 useStation();
 if (['localhost', '127.0.0.1', '[::1]'].includes(location.hostname))
   fetch('/api/capabilities')
