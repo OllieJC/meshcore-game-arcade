@@ -67,9 +67,12 @@ Use these settings in [Cloudflare Workers Builds](https://developers.cloudflare.
 | Production branch | `main` |
 | Root directory | `/` |
 | Build command | Leave blank |
-| Deploy command | `npx wrangler deploy` |
+| Production deploy command | `npx wrangler deploy` |
+| Preview deploy command | `npx wrangler preview` |
 
 [Wrangler configuration](wrangler.jsonc) runs `npm run build` automatically during deployment. Vite writes the browser assets and `_headers` to `dist/`, which is the only directory Wrangler publishes. Adding a separate dashboard build command would run Vite twice.
+
+Keep the empty [`previews` block](https://developers.cloudflare.com/workers/previews/configuration/#wrangler-configuration-file) in `wrangler.jsonc`. Cloudflare requires it for branch previews. Each preview serves the assets built from that branch and needs no additional bindings.
 
 ### Test locally
 
