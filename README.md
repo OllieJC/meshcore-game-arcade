@@ -49,23 +49,31 @@ The [wire protocol](https://github.com/OllieJC/meshcore-game-protocol/blob/dcce7
 
 The Worker serves static assets over HTTPS. Practice, BLE and USB work in supported browsers. MeshCore traffic goes directly between the browser and the companion. The Node TCP bridge, test fixtures, source maps and repository files are excluded from the deployed assets.
 
-Use a current Node.js 24 release to build with the pinned Cloudflare CLI and Vite plugin.
+Use these settings in [Cloudflare Workers Builds](https://developers.cloudflare.com/workers/ci-cd/builds/configuration/) with the repository connected to the `meshcore-game-arcade` Worker.
+
+| Setting | Value |
+| --- | --- |
+| Production branch | `main` |
+| Root directory | `/` |
+| Build command | Leave blank |
+| Deploy command | `npx wrangler deploy` |
+
+[Wrangler configuration](wrangler.jsonc) runs `npm run build` automatically during deployment. Vite writes the browser assets and `_headers` to `dist/`, which is the only directory Wrangler publishes. Adding a separate dashboard build command would run Vite twice.
+
+### Test locally
+
+Use a current Node.js 24 release. The dry run exercises the same build as the default deploy command without uploading anything.
 
 ```sh
 npm ci
 npm test
-npm run build
-npm run deploy:check
+npx wrangler deploy --dry-run
 npm run preview
 ```
 
-The preview starts a local Workers runtime. The deployment check validates the prebuilt bundle without uploading it. [Cloudflare project configuration](cloudflare.config.ts) sets the Worker name to `meshcore-game-arcade`. Choose a different name before deploying if it is already in use in your account.
-
-### Pull request checks and deployment
+The preview starts a local Workers runtime with remote bindings disabled. For the local TCP bridge, use `node server.mjs`.
 
 The [CI workflow](.github/workflows/ci.yml) runs only on pull requests. It installs dependencies with `npm ci`, runs `npm test` and checks the production build with `npm run build`. GitHub Actions needs no Cloudflare credentials.
-
-Cloudflare manages deployment through its Git integration. Use `main` as the production branch, `npm run build` as the build command and `npm run deploy` as the deploy command. The deploy command publishes the prebuilt assets.
 
 ## Tests and licences
 
