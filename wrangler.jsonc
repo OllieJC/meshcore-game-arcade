@@ -1,0 +1,16 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "meshcore-game-arcade",
+  "compatibility_date": "2026-12-12",
+  "build": {
+    "command": "npm run build"
+  },
+  "assets": {
+    "directory": "./dist"
+  },
+  "observability": {
+    "enabled": true,
+    "traces": { "enabled": true },
+    "redact_query_string": true
+  }
+}
