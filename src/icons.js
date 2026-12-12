@@ -1,4 +1,7 @@
 const paths = {
+  library:
+    '<rect x="3" y="3" width="7" height="7" rx="1.8"/><rect x="14" y="3" width="7" height="7" rx="1.8"/><rect x="3" y="14" width="7" height="7" rx="1.8"/><rect x="14" y="14" width="7" height="7" rx="1.8"/>',
+  reversi: '<circle cx="12" cy="12" r="9"/><path d="M12 3a9 9 0 0 0 0 18V3" fill="currentColor"/>',
   four: '<rect x="2" y="4" width="20" height="16" rx="3"/><path d="M6 9h.1m3.9 0h.1m3.9 0h.1m3.9 0h.1M6 15h.1m3.9 0h.1m3.9 0h.1m3.9 0h.1" stroke-width="2.8"/>',
   game: '<path d="M6 7h12a3 3 0 0 1 3 2.6l1 6.5a2.4 2.4 0 0 1-4.1 2l-3-3.1H9l-3 3.1a2.4 2.4 0 0 1-4.1-2l1-6.5A3 3 0 0 1 6 7Z"/><path d="M6 11h5m-2.5-2.5v5"/><circle cx="15" cy="11.5" r=".7"/><circle cx="18" cy="10" r=".7"/>',
   chat: '<path d="M20 14a3 3 0 0 1-3 3H9l-5 4v-4a3 3 0 0 1-2-3V7a3 3 0 0 1 3-3h12a3 3 0 0 1 3 3Z"/><path d="M7 9h8M7 12h5"/>',

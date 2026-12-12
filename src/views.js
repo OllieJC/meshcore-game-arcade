@@ -1,10 +1,15 @@
-import { icon, pixel, coord, esc, mark } from './icons.js';
+import { icon, pixel, esc } from './icons.js';
 import { gameId, position, role } from './protocol.js';
-import { fourGame, moveColumn, columnName, gameName } from './four.js';
-import { fourBoard, coin } from './four-view.js';
-const piece = (g, s) => (fourGame(g) ? coin(s) : mark(s));
-const moveLabel = (g, f) =>
-  fourGame(g) ? 'column ' + columnName(moveColumn(f)) : coord(parseInt(f.body, 16));
+import { gameFor, gameName, experimental, readMove } from './game-registry.js';
+const piece = (g, s) => gameFor(g).piece(s);
+const moveLabel = (g, f) => {
+  const game = gameFor(g);
+  return esc(game.describeMove(readMove(game, f), position(g, f.turn - 1)));
+};
+function moveText(g, frame) {
+  const game = gameFor(g);
+  return game.isPass?.(readMove(game, frame)) ? 'passed' : 'played ' + moveLabel(g, frame);
+}
 export const typeHex = (n) => '0x' + n.toString(16).toUpperCase().padStart(4, '0');
 const two = (n) => String(n).padStart(2, '0');
 const time = (t) => new Date(t).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
@@ -12,38 +17,28 @@ const badge = (g, s) => `<span class="mark-badge ${s}">${piece(g, s)}</span>`;
 
 export function status(v) {
   const { g, self, who } = v,
-    { result } = position(g);
+    state = position(g),
+    { result } = state;
   const next = role(g.frames.length);
   if (g.conflict != null)
     return [
       'Match paused',
       'Conflicting records for turn ' + g.conflict + '. Compare histories or start a fresh match.',
     ];
-  if (result === 'Draw') return ['Draw', 'The board is full. Start a new game to play again.'];
+  const game = gameFor(g);
   if (result)
     return [
-      g[result] === self ? 'You won!' : who(g[result]) + ' won!',
-      fourGame(g)
-        ? 'Four connected discs. Start a new game for a rematch.'
-        : 'Three in a row. Start a new game for a rematch.',
+      result === 'Draw' ? 'Draw' : g[result] === self ? 'You won!' : who(g[result]) + ' won!',
+      game.summary(state) + ' Start a new game for a rematch.',
     ];
-  const four = fourGame(g);
   if (g.provisional) return ['Joining match', 'Waiting for the opener to confirm your first move.'];
   if (!g.X && g.O === self) return ['Invitation open', 'Waiting for a contact to make the opening move.'];
-  if (!g.X)
-    return [
-      'Open invitation',
-      four ? 'Drop a mint disc to join this game.' : 'Choose an empty square to join this game as X.',
-    ];
+  if (!g.X) return ['Open invitation', 'Join the game. ' + game.prompt(state)];
   if (!g.open && g.pending?.turn === 0)
     return ['Inviting opponent', 'Waiting for the setup acknowledgement.'];
   if (![g.X, g.O].includes(self)) return ['Spectating', who(g[next]) + ' plays next.'];
-  if (four)
-    return g[next] === self
-      ? ['Your turn', 'Choose a column to drop ' + (next === 'X' ? 'a mint' : 'an amber') + ' disc.']
-      : ['Their turn', who(g[next]) + ' is choosing a column.'];
-  if (g[next] === self) return ['Your turn', 'Choose an empty square to place your ' + next + '.'];
-  return ['Their turn', 'Waiting for ' + who(g[next]) + ' to place ' + next + '.'];
+  if (g[next] === self) return ['Your turn', game.prompt(state)];
+  return ['Their turn', 'Waiting for ' + who(g[next]) + ' to play.'];
 }
 export function canPlay(v) {
   if (!v.g) return false;
@@ -51,33 +46,7 @@ export function canPlay(v) {
   return ['Your turn', 'Open invitation'].includes(s) && !v.busy;
 }
 export function board(g, turn, interactive = false, decor = false) {
-  if (fourGame(g)) return fourBoard(g, turn, interactive, decor);
-  const p = position(g, turn);
-  const squares = p.board
-    .map((s, i) => {
-      const label = `${coord(i)}, ${s || 'empty'}`;
-      const tile = `<span class="tile-inner">${s ? mark(s) : ''}</span>`;
-      return interactive && !s
-        ? `<button class="tile playable" data-cell="${i}" aria-label="Play ${coord(i)}">${tile}</button>`
-        : `<div class="tile" role="img" aria-label="${label}">${tile}</div>`;
-    })
-    .join('');
-  let line = '';
-  if (p.win) {
-    const centers = p.win.map((i) => [((i % 3) + 0.5) * 100, (Math.floor(i / 3) + 0.5) * 100]);
-    const [[ax, ay], , [bx, by]] = centers;
-    const dx = (bx - ax) * 0.11,
-      dy = (by - ay) * 0.11;
-    line = `<svg class="winline" viewBox="0 0 300 300" aria-label="${p.result} wins"><line x1="${ax - dx}" y1="${ay - dy}" x2="${bx + dx}" y2="${by + dy}"/></svg>`;
-  }
-  const grid = `<div class="board" aria-label="Tic-tac-toe board, turn ${turn}">${squares}${line}</div>`;
-  if (!decor) return grid;
-  return `<div class="arena"><div class="orbit orbit-left"></div><div class="orbit orbit-right"></div>
-    <span class="decoration alien">${pixel('bot', 42)}</span><span class="decoration ship">${pixel('ship', 38)}</span>
-    <i class="star st1"></i><i class="star st2"></i><i class="star st3"></i>
-    <span class="corner tl"></span><span class="corner tr"></span><span class="corner bl"></span><span class="corner br"></span>
-    <div class="coordinates"><div class="colcoords"><span>A</span><span>B</span><span>C</span></div>
-    <div class="rowcoords"><span>1</span><span>2</span><span>3</span></div>${grid}</div></div>`;
+  return gameFor(g).render(position(g, turn), { turn, interactive, decor });
 }
 function players(v) {
   const { g, who, self } = v,
@@ -103,7 +72,7 @@ function log(v) {
         ? rows
             .map(
               (f) => `<div class="logrow"><span class="move-no">${two(f.turn)}</span>
-      ${badge(g, role(f.turn))}<span><b>${esc(who(g[role(f.turn)]))}</b> played <b>${moveLabel(g, f)}</b></span>${f.signature ? '<small class="verified-turn" title="Ed25519 signature verified">Signed</small>' : ''}</div>`,
+      ${badge(g, role(f.turn))}<span><b>${esc(who(g[role(f.turn)]))}</b> ${moveText(g, f)}</span>${f.signature ? '<small class="verified-turn" title="Ed25519 signature verified">Signed</small>' : ''}</div>`,
             )
             .join('')
         : '<p class="muted zero">The first move will appear here.</p>'
@@ -112,8 +81,8 @@ function log(v) {
 }
 function matchHeader(v, replay = false) {
   const { g } = v;
-  return `<div class="cardhead"><div class="game-glyph">${icon(replay ? 'replay' : fourGame(g) ? 'four' : 'grid', 22)}</div>
-    <div><div class="micro">${fourGame(g) ? 'EXPERIMENTAL' : 'GAME'} ${typeHex(gameId(g))}</div><h2>${replay ? gameName(g) + ' replay' : gameName(g)}</h2></div>
+  return `<div class="cardhead"><div class="game-glyph">${icon(replay ? 'replay' : gameFor(g).icon, 22)}</div>
+    <div><div class="micro">${experimental(gameId(g)) ? 'EXPERIMENTAL' : 'GAME'} ${typeHex(gameId(g))}</div><h2>${replay ? esc(gameName(g)) + ' replay' : esc(gameName(g))}</h2></div>
     <span class="pill ${position(g).result ? 'finished' : ''}"><i></i>${esc(replay ? 'Replay' : status(v)[0])}</span></div>`;
 }
 function delivery(g) {
@@ -128,7 +97,7 @@ export function gameView(v) {
     [title, hint] = status(v);
   return `<div class="layout ${v.docked ? 'with-chat' : ''}"><section class="panel gamecard">${matchHeader(v)}${board(g, n, canPlay(v), true)}
     <div class="boardbottom"><div class="turnicon">${position(g).result ? icon('trophy', 24) : piece(g, role(n + 1))}</div>
-    <div><strong>${esc(title)}</strong><p>${esc(hint)}</p></div><div class="counter"><span>TURN</span><b>${two(n + (position(g).result ? 0 : 1))}<em> / ${fourGame(g) ? '42' : '09'}</em></b></div></div>
+    <div><strong>${esc(title)}</strong><p>${esc(hint)}</p></div><div class="counter"><span>TURN</span><b>${two(n + (position(g).result ? 0 : 1))}${gameFor(g).showTurnLimit === false ? '' : '<em> / ' + two(gameFor(g).maxTurns) + '</em>'}</b></div></div>
     ${delivery(g)}</section>${v.docked ? chatPanel(v, true) : ''}<aside>${players(v)}${log(v)}</aside></div>`;
 }
 export function replayView(v) {
@@ -143,7 +112,7 @@ export function replayView(v) {
     <button class="square" data-step="1" aria-label="Next turn" ${n >= max ? 'disabled' : ''}>${icon('next')}</button><span class="mono">${two(n)} / ${two(max)}</span></div></section>
     ${v.docked ? chatPanel(v, true) : ''}<aside><section class="panel timeline"><div class="small-head">${icon('layers')}<h3>Timeline</h3></div>
     <div class="timeline-list">${g.frames.map((a, i) => `<button class="timeline-row ${i === n ? 'selected' : ''}" data-jump="${i}"><span class="move-no">${two(i)}</span>${i ? badge(g, role(i)) : icon('game', 21)}<span>${i ? esc(v.who(g[role(i)])) + ' · ' + moveLabel(g, a) : 'Opening board'}</span></button>`).join('')}</div></section>
-    <div class="replay-note"><strong>${n ? 'Turn ' + two(n) : 'Opening board'}</strong><p>${n ? esc(v.who(g[s])) + ' played ' + moveLabel(g, f) + '.' : 'The match begins with an empty board.'}</p></div></aside></div>`;
+    <div class="replay-note"><strong>${n ? 'Turn ' + two(n) : 'Opening board'}</strong><p>${n ? esc(v.who(g[s])) + ' ' + moveText(g, f) + '.' : 'The starting position before the first move.'}</p></div></aside></div>`;
 }
 function chatPanel(v, compact = false) {
   const { g, route, events } = v;
@@ -156,10 +125,10 @@ function chatPanel(v, compact = false) {
         s = role(i),
         latest = g?.uid === match.uid && i === match.frames.length - 1;
       if (compact)
-        return `<div class="chat-turn">${i ? badge(match, s) : icon('game', 17)}<span>${i ? esc(v.who(match[s])) + ' played ' + moveLabel(match, match.frames[i]) : gameName(match) + ' opened'}</span></div>`;
-      return `<article class="snapshot"><div class="snapshot-head"><span>${icon('game', 17)} <b>${gameName(match)}</b></span><span class="micro">MATCH ${typeHex(match.id)}</span></div>
+        return `<div class="chat-turn">${i ? badge(match, s) : icon('game', 17)}<span>${i ? esc(v.who(match[s])) + ' ' + moveText(match, match.frames[i]) : esc(gameName(match)) + ' opened'}</span></div>`;
+      return `<article class="snapshot"><div class="snapshot-head"><span>${icon('game', 17)} <b>${esc(gameName(match))}</b></span><span class="micro">MATCH ${typeHex(match.id)}</span></div>
       <div class="snapbody">${board(match, i, latest && canPlay(v))}<div><div class="micro">TURN ${two(i)}</div>
-      <h3>${i ? esc(v.who(match[s])) + ' played ' + moveLabel(match, match.frames[i]) : 'Match opened'}</h3>
+      <h3>${i ? esc(v.who(match[s])) + ' ' + moveText(match, match.frames[i]) : 'Match opened'}</h3>
       <p>${latest ? esc(status(v)[0]) : position(match, i).result ? 'Final board' : 'Board snapshot'}</p>
       <button class="textaction" data-match="${match.uid}">View board ${icon('arrow', 14)}</button></div></div></article>`;
     })

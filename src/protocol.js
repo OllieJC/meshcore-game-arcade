@@ -1,8 +1,8 @@
-import { FOUR, COLS, ROWS, fourGame, fourPosition } from './four.js';
+import { getGame, gameId, availableMatch, position, TTT } from './game-registry.js';
+import { role } from './games/kit.js';
 
-export const TTT = 0x0010;
-export const gameId = (match) => (fourGame(match) ? FOUR : (match.game ?? TTT));
-export const supportedGame = (id) => id === TTT || id === FOUR;
+export { gameId, position, TTT, supportedGame } from './game-registry.js';
+export { role } from './games/kit.js';
 export const hex = (bytes) => Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
 // Local record IDs also need to work on an HTTP LAN preview.
 export const localRecordId = () => hex(crypto.getRandomValues(new Uint8Array(16)));
@@ -80,24 +80,6 @@ export function crc(body) {
   return (v ^ 0xffffffff) >>> 0;
 }
 
-export const lines = [
-  [0, 1, 2],
-  [3, 4, 5],
-  [6, 7, 8],
-  [0, 3, 6],
-  [1, 4, 7],
-  [2, 5, 8],
-  [0, 4, 8],
-  [2, 4, 6],
-];
-export const role = (turn) => (turn % 2 ? 'X' : 'O');
-export function position(match, through = match.frames.length - 1) {
-  if (fourGame(match)) return fourPosition(match, through);
-  const board = Array(9).fill('');
-  for (const f of match.frames.slice(1, through + 1)) board[parseInt(f.body, 16)] = role(f.turn);
-  const win = lines.find((line) => board[line[0]] && line.every((i) => board[i] === board[line[0]]));
-  return { board, win, result: win ? board[win[0]] : board.every(Boolean) ? 'Draw' : null };
-}
 export const prefix = (key) => key?.slice(0, 8);
 export function freshId(games, scope, self, game = TTT) {
   const used = new Set(
@@ -118,7 +100,7 @@ export function action(id, sender, to, turn, cell, game = TTT) {
     sender: prefix(sender),
     to: prefix(to) || null,
     turn,
-    body: cell == null ? '' : hex([cell]),
+    body: cell == null ? '' : (getGame(game)?.encodeMove(cell) ?? hex([cell])),
     ack: false,
     attempt: 0,
     digest: null,
@@ -154,25 +136,37 @@ function response(g, f, self, local) {
   };
 }
 
+// Evaluate before accepting. A broken module must never leave a stored move
+// that cannot be replayed, trigger an ACK, or claim an open seat.
+export function legalTransition(game, state, move, turn) {
+  if (!game.legalMoves(state).includes(move)) return false;
+  const child = game.applyMove(state, move);
+  return turn < game.maxTurns || child.result !== null;
+}
+
 // Callers verify signatures first and supply unique full keys from the contact book.
 // Scope includes the channel-key fingerprint (or DM peer) and application data type.
 export function accept(games, scope, f, sender, recipient, self, local = false, at = Date.now()) {
+  const game = getGame(f.game);
+  if (!game) return null;
+  const move = f.turn && !f.ack ? game.decodeMove(f.body) : null;
   if (
-    !supportedGame(f.game) ||
+    !Number.isInteger(f.turn) ||
+    f.turn < 0 ||
     !sender ||
     prefix(sender) !== f.sender ||
-    f.turn > (f.game === FOUR ? COLS * ROWS : 9) ||
+    f.turn > game.maxTurns ||
     (f.to && prefix(recipient) !== f.to) ||
     (f.to && f.sender === f.to) ||
     (local && sender !== self) ||
     (f.ack && f.body !== '') ||
     (!f.ack && f.turn === 0 && (f.body !== '' || (!f.to && f.attempt))) ||
-    (!f.ack &&
-      f.turn > 0 &&
-      (!f.to || !/^0[0-8]$/.test(f.body) || (f.game === FOUR && parseInt(f.body, 16) >= COLS)))
+    (!f.ack && f.turn > 0 && (!f.to || move === null))
   )
     return null;
-  const pool = games.filter((g) => g.scope === scope && gameId(g) === f.game && g.id === f.id);
+  const pool = games.filter(
+    (g) => g.scope === scope && gameId(g) === f.game && g.id === f.id && availableMatch(g),
+  );
   let g = pool.find((m) => [m.X, m.O].includes(sender));
   if (!f.ack && !f.turn && !g) {
     if (
@@ -186,6 +180,7 @@ export function accept(games, scope, f, sender, recipient, self, local = false, 
       scope,
       id: f.id,
       game: f.game,
+      ...(game.revision ? { revision: game.revision } : {}),
       X: f.to ? sender : null,
       O: f.to ? recipient : sender,
       open: !f.to,
@@ -203,7 +198,13 @@ export function accept(games, scope, f, sender, recipient, self, local = false, 
   // hold candidate first moves until the opener confirms its selection.
   if (!g && f.turn === 1 && !f.ack) {
     const offer = pool.find((m) => m.open && m.O === recipient && (m.frames.length === 1 || m.provisional));
-    if (!offer || (sender === self && !local) || (f.digest != null && f.digest !== crc(''))) return null;
+    if (
+      !offer ||
+      !legalTransition(game, game.createState(), move, 1) ||
+      (sender === self && !local) ||
+      (f.digest != null && f.digest !== crc(''))
+    )
+      return null;
     if (self !== offer.O && !local) {
       if (Object.keys(offer.candidates).length >= 16 || offer.candidates[sender]) return null;
       offer.candidates[sender] = { ...f, at };
@@ -228,7 +229,13 @@ export function accept(games, scope, f, sender, recipient, self, local = false, 
     if (
       !candidate ||
       (f.digest != null && f.digest !== crc(candidate.body)) ||
-      (f.game === TTT && !f.ack && f.body === candidate.body) ||
+      (!f.ack &&
+        !legalTransition(
+          game,
+          game.applyMove(game.createState(), game.decodeMove(candidate.body)),
+          move,
+          2,
+        )) ||
       pool.some((m) => m !== g && [m.X, m.O].includes(recipient))
     )
       return null;
@@ -278,9 +285,7 @@ export function accept(games, scope, f, sender, recipient, self, local = false, 
     (!g.open && f.turn === 1 && g.pending?.turn === 0)
   )
     return null;
-  const { board, result } = position(g);
-  // Columns 0..6 double as the top-row indices, so an occupied index means a full column.
-  if (result || board[parseInt(f.body, 16)]) return null;
+  if (!legalTransition(game, position(g), move, f.turn)) return null;
   g.provisional = false;
   return record(g, f, self, local, at);
 }

@@ -4,7 +4,8 @@ import { randomBytes } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { extname, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
-const root = fileURLToPath(new URL('./', import.meta.url));
+const built = process.argv.includes('--built');
+const root = fileURLToPath(new URL(built ? './dist/' : './', import.meta.url));
 const mime = {
   '.html': 'text/html; charset=utf-8',
   '.css': 'text/css',
@@ -109,7 +110,10 @@ const server = http.createServer(async (req, res) => {
     }
     if (!['GET', 'HEAD'].includes(req.method)) return fail(res, 405, 'Method unavailable');
     const file = resolve(root, '.' + (path === '/' ? '/index.html' : decodeURIComponent(path)));
-    if (file !== resolve(root, 'index.html') && !file.startsWith(resolve(root, 'src') + sep))
+    if (
+      file !== resolve(root, 'index.html') &&
+      !file.startsWith(resolve(root, built ? 'assets' : 'src') + sep)
+    )
       return fail(res, 404, 'File unavailable');
     const data = await readFile(file);
     res.writeHead(200, {
@@ -118,7 +122,7 @@ const server = http.createServer(async (req, res) => {
       'Referrer-Policy': 'no-referrer',
       'Cache-Control': 'no-cache',
       'Content-Security-Policy':
-        "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'",
+        "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'",
     });
     res.end(req.method === 'HEAD' ? undefined : data);
   } catch (e) {

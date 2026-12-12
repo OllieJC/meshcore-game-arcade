@@ -1423,7 +1423,7 @@ input::placeholder {
   font-weight: 800;
   visibility: hidden;
 }
-.game-option input:checked + .game-cover .choice-check {
+.game-option input:checked ~ .choice-check {
   visibility: visible;
 }
 .game-copy {
@@ -1730,9 +1730,7 @@ input::placeholder {
 .timeline-row:not(.selected):hover {
   background: var(--soft);
 }
-#dialog-body:not(:has(input[value='four']:checked)) #experiment-info {
-  display: none;
-}
+
 #experiment-info {
   background: var(--peachbg);
   color: var(--peach);
