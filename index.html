@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta name="theme-color" content="#f7f6f2" />
+    <meta
+      name="description"
+      content="Play Tic-tac-toe and Four in a Row over MeshCore, chat with your opponent, or practice offline against Bitbot."
+    />
+    <title>Mesh Arcade · Game room</title>
+    <link rel="icon" href="./src/arcade.svg" />
+    <link rel="stylesheet" href="./src/style.css" />
+  </head>
+  <body>
+    <header class="mast">
+      <div class="mast-inner">
+        <div class="brand">
+          <span id="logo"></span><span>Mesh<span class="brand-light">Arcade</span></span
+          ><span class="alpha-tag">Alpha</span>
+        </div>
+        <div class="tools">
+          <button class="iconbtn" id="theme" aria-label="Change appearance"></button
+          ><button class="iconbtn" id="settings" aria-label="Settings" title="Settings"></button
+          ><span class="rule"></span><button id="connect" class="button dark"></button>
+        </div>
+      </div>
+    </header>
+    <main class="shell">
+      <div class="hero">
+        <div>
+          <div class="eyebrow"><span class="squares">▦</span> MESHCORE COMPANION</div>
+          <h1>Game room<span class="period">.</span></h1>
+          <p id="subtitle"></p>
+        </div>
+        <button class="button primary" id="new-game"></button>
+      </div>
+      <nav class="viewbar" aria-label="Game presentation">
+        <div class="tabs" id="tabs"></div>
+        <div id="matches"></div>
+        <span class="connection-state" id="connection-state"></span>
+      </nav>
+      <div id="workspace"></div>
+      <footer>
+        <span><i class="statusdot"></i> <span id="foot-state">Local session</span></span>
+        <nav class="links" aria-label="About Mesh Arcade">
+          <button class="textaction" id="how">How mesh play works</button>
+          <a
+            href="https://github.com/OllieJC/meshcore-game-protocol"
+            target="_blank"
+            rel="noopener noreferrer"
+            >Game protocol <span aria-hidden="true">↗</span></a
+          >
+          <a href="https://github.com/OllieJC/meshcore-game-arcade" target="_blank" rel="noopener noreferrer"
+            >Arcade on GitHub <span aria-hidden="true">↗</span></a
+          >
+        </nav>
+      </footer>
+    </main>
+    <dialog id="dialog" aria-labelledby="dialog-title">
+      <form method="dialog" id="dialog-form">
+        <div class="dialoghead">
+          <h2 id="dialog-title"></h2>
+          <button type="button" class="iconbtn" id="dismiss" aria-label="Close dialog"></button>
+        </div>
+        <div id="dialog-body"></div>
+      </form>
+    </dialog>
+    <div id="notice" role="status" aria-live="polite"></div>
+    <script type="module" src="./src/app.js"></script>
+  </body>
+</html>
